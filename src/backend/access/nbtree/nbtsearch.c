@@ -367,6 +367,40 @@ _bt_binsrch(Relation rel,
 		return low;
 
 	/*
+	 * Linear Search for very small leaf pages
+	 */
+	if (btree_binsrch_linear &&
+		P_ISLEAF(opaque) &&
+		(high - low + 1) <= btree_binsrch_linear_threshold &&
+		(high - low + 1) >= 2)
+	{
+		OffsetNumber offnum;
+		cmpval = key->nextkey ? 0 : 1;
+		if (key->backward)
+		{
+			// backward scan: find last item < or <= scankey
+			for (offnum = high; offnum >= low; offnum = OffsetNumberPrev(offnum)) {
+				result = _bt_compare(rel, key, page, offnum);
+				if (result < cmpval)
+					return offnum;
+			}
+			// all items >= scankey, return before first item
+			return OffsetNumberPrev(low);
+		}
+		else
+		{
+			// forward scan, find first item >= or > scankey
+			for (offnum = low; offnum <= high; offnum = OffsetNumberNext(offnum)) {
+				result = _bt_compare(rel, key, page, offnum);
+				if (result >= cmpval)
+					return offnum;
+			}
+			// all items < scankey, return after last item
+			return OffsetNumberNext(high);
+		}
+	}
+
+	/*
 	 * Binary search to find the first key on the page >= scan key, or first
 	 * key > scankey when nextkey is true.
 	 *
