@@ -1640,6 +1640,34 @@ _bt_readpage(IndexScanDesc scan, ScanDirection dir, OffsetNumber offnum,
 	Assert(BTScanPosIsPinned(so->currPos));
 
 	/*
+	 * B-tree leaf page lookahead prefetch
+	 *
+	 * placed before doing scanning, so that the I/O would overlap with following CPU cycles
+	 */
+	if (btree_leaf_prefetch &&
+		P_ISLEAF(opaque) &&
+		!firstPage) // not prefetch for the first page
+	{
+		BlockNumber prefetch_blkno = InvalidBlockNumber;
+
+		if (ScanDirectionIsForward(dir)) 
+		{
+			// forward prefetch
+			if (!P_RIGHTMOST(opaque) && opaque->btpo_next != P_NONE)
+				prefetch_blkno = opaque->btpo_next;
+		}
+		else {
+			// backward prefetch
+			if (!P_LEFTMOST(opaque) && opaque->btpo_prev != P_NONE)
+				prefetch_blkno = opaque->btpo_prev;
+		}
+
+		// prefetch is the block is valid
+		if (BlockNumberIsValid(prefetch_blkno))
+			PrefetchBuffer(scan->indexRelation, MAIN_FORKNUM, prefetch_blkno);
+	}
+
+	/*
 	 * Prechecking the value of the continuescan flag for the last item on the
 	 * page (for backwards scan it will be the first item on a page).  If we
 	 * observe it to be true, then it should be true for all other items. This
