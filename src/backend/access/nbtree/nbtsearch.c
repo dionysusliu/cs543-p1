@@ -369,35 +369,29 @@ _bt_binsrch(Relation rel,
 	/*
 	 * Linear Search for very small leaf pages
 	 */
-	if (btree_binsrch_linear &&
-		P_ISLEAF(opaque) &&
+	if (btree_binsrch_linear && P_ISLEAF(opaque) &&
 		(high - low + 1) <= btree_binsrch_linear_threshold &&
 		(high - low + 1) >= 2)
 	{
 		OffsetNumber offnum;
+		OffsetNumber result_low = high + 1; // by default not found
 		cmpval = key->nextkey ? 0 : 1;
+		
+		// find first item where result >= cmpval
+		for (offnum = low; offnum <= high; offnum++)
+		{
+			result = _bt_compare(rel, key, page, offnum);
+			if (result < cmpval) // find the first item where scankey < item (nextkey=false) or scankey <= item (nextkey=true)
+			{
+				result_low = offnum;
+				break;
+			}
+		}
+
 		if (key->backward)
-		{
-			// backward scan: find last item < or <= scankey
-			for (offnum = high; offnum >= low; offnum = OffsetNumberPrev(offnum)) {
-				result = _bt_compare(rel, key, page, offnum);
-				if (result < cmpval)
-					return offnum;
-			}
-			// all items >= scankey, return before first item
-			return OffsetNumberPrev(low);
-		}
+			return OffsetNumberPrev(result_low);
 		else
-		{
-			// forward scan, find first item >= or > scankey
-			for (offnum = low; offnum <= high; offnum = OffsetNumberNext(offnum)) {
-				result = _bt_compare(rel, key, page, offnum);
-				if (result >= cmpval)
-					return offnum;
-			}
-			// all items < scankey, return after last item
-			return OffsetNumberNext(high);
-		}
+			return result_low;
 	}
 
 	/*
@@ -416,7 +410,7 @@ _bt_binsrch(Relation rel,
 
 	cmpval = key->nextkey ? 0 : 1;	/* select comparison value */
 
-	while (high > low)
+	while (high > low)  
 	{
 		OffsetNumber mid = low + ((high - low) / 2);
 
